@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: kktc-mevzuat-postgres
+    environment:
+      POSTGRES_DB: kktc_mevzuat
+      POSTGRES_USER: mevzuat
+      POSTGRES_PASSWORD: mevzuat_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  doc-converter:
+    image: lscr.io/linuxserver/libreoffice:latest
+    container_name: kktc-mevzuat-libreoffice
+    profiles: ["converter"]
+    volumes:
+      - ./data/raw:/data/raw
+
+volumes:
+  pgdata:

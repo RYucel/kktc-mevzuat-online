@@ -1,0 +1,24 @@
+# Data artifacts (regenerated automatically by GitHub Actions crawler/parser)
+data/
+web/public/data/
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+web/.vercel/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.env
+.env.local
