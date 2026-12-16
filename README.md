@@ -61,9 +61,13 @@ cd web; pnpm build; python e2e/run_e2e.py
 
 ## Yayın ve Otomatik Güncelleme
 
-`.github/workflows/sync-and-deploy.yml` her gün 06:00 UTC'de (KKTC 09:00), `main` dalına her push'ta ve elle (`workflow_dispatch`) çalışır:
+Site GitHub Pages'te yayınlanır: https://ryucel.github.io/kktc-mevzuat-online/
 
-1. `mevzuat.gov.ct.tr` taranır; yeni belgeler her çalışmada indirilir, mevcut belgeler haftada bir yeniden indirilir (aynı adreste güncellenen konsolide metinler için).
+**İzleyici: Google Apps Script** (`scripts/google-apps-script-trigger.gs`). 6 saatte bir `mevzuat.gov.ct.tr` kategori sayfalarını tarar, her belgenin `ETag` / `Last-Modified` başlığına bakar ve yalnızca yeni ya da aynı adreste güncellenmiş bir belge varsa GitHub Actions'ı başlatır. Durum ve değişiklik günlüğü otomatik oluşturulan bir Google E-Tablosunda tutulur; değişiklik ve hata durumunda e-posta gönderilir. Kurulum adımları dosyanın başındadır (fine-grained token, yalnızca bu repo, **Actions: Read and write** izni).
+
+**Yayın: GitHub Actions** (`.github/workflows/sync-and-deploy.yml`). Apps Script tetiklediğinde, `main` dalına her push'ta, elle ve haftalık yedek olarak (Pazar 03:00 UTC) çalışır:
+
+1. `mevzuat.gov.ct.tr` taranır; önbellekteki dosyalar koşullu istekle (`If-None-Match` / `If-Modified-Since`) doğrulanır, yalnızca değişenler yeniden indirilir.
 2. Belgeler ayrıştırılır, SQLite veritabanı ve statik arama indeksleri üretilir.
 3. Veritabanında 300'den az mevzuat varsa (site kapalı, TLS hatası vb.) yayın **durdurulur**; mevcut site korunur.
 4. Ayrıştırıcı testleri geçerse site GitHub Pages'e yayınlanır.
@@ -71,6 +75,4 @@ cd web; pnpm build; python e2e/run_e2e.py
 
 `mevzuat.gov.ct.tr` sertifika zincirini eksik gönderdiği için Let's Encrypt ara sertifikaları `pipeline/mevzuat_pipeline/certs/` altında gelir; Let's Encrypt ara sertifikalarını değiştirirse bu dosya yenilenmelidir.
 
-İsteğe bağlı: `scripts/google-apps-script-trigger.gs` yeni belge bağlantısı tespit ettiğinde iş akışını `repository_dispatch` ile hemen tetikler (kurulum adımları dosyanın başında).
-
-Not: GitHub, 60 gün boyunca hiç commit almayan depolarda zamanlanmış iş akışlarını otomatik devre dışı bırakır; Actions sekmesinden yeniden etkinleştirilebilir.
+Not: GitHub, 60 gün commit almayan depolarda zamanlanmış (haftalık yedek) çalışmayı kapatır; Apps Script tetiklemesi bundan etkilenmez.

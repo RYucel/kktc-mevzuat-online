@@ -61,6 +61,8 @@ class CrawledDocRecord:
     local_path: str
     sha256: str
     size_bytes: int
+    etag: str = ""
+    last_modified: str = ""
 
 
 def _safe_url(url: str) -> str:
@@ -156,24 +158,40 @@ async def crawl_mevzuat_gov(
 
         sem = asyncio.Semaphore(concurrency)
         records: list[CrawledDocRecord] = []
+        stats = {"reused_304": 0, "downloaded": 0, "kept_after_error": 0}
 
         async def fetch_one(doc_url: str, title: str, cat: InstrumentCategory) -> Optional[CrawledDocRecord]:
+            # Consolidated texts are often replaced in place at the same URL, so a
+            # cached copy is only reused when the server confirms it is unchanged
+            # (conditional GET -> 304). Without validators we re-download.
+            cached: Optional[dict] = None
+            cond_headers: dict[str, str] = {}
             if doc_url in existing:
                 rec_d = existing[doc_url]
                 lp = Path(rec_d["local_path"])
                 if lp.exists() and lp.stat().st_size > 200:
-                    return CrawledDocRecord(
-                        source_url=doc_url,
-                        category=cat.value,
-                        link_title=title or rec_d.get("link_title", ""),
-                        local_path=str(lp),
-                        sha256=rec_d["sha256"],
-                        size_bytes=lp.stat().st_size,
-                    )
+                    cached = rec_d
+                    if rec_d.get("etag"):
+                        cond_headers["If-None-Match"] = rec_d["etag"]
+                    if rec_d.get("last_modified"):
+                        cond_headers["If-Modified-Since"] = rec_d["last_modified"]
 
             async with sem:
                 try:
-                    r = await client.get(doc_url)
+                    r = await client.get(doc_url, headers=cond_headers)
+                    if r.status_code == 304 and cached is not None:
+                        stats["reused_304"] += 1
+                        lp = Path(cached["local_path"])
+                        return CrawledDocRecord(
+                            source_url=doc_url,
+                            category=cat.value,
+                            link_title=title or cached.get("link_title", ""),
+                            local_path=str(lp),
+                            sha256=cached["sha256"],
+                            size_bytes=lp.stat().st_size,
+                            etag=cached.get("etag", ""),
+                            last_modified=cached.get("last_modified", ""),
+                        )
                     r.raise_for_status()
                     data = r.content
                     if len(data) < 200:
@@ -183,6 +201,7 @@ async def crawl_mevzuat_gov(
                     fname = f"{slugify(title or Path(urllib.parse.unquote(doc_url)).stem, max_len=64)}_{digest[:8]}{ext}"
                     dest = raw_dir / fname
                     dest.write_bytes(data)
+                    stats["downloaded"] += 1
                     return CrawledDocRecord(
                         source_url=doc_url,
                         category=cat.value,
@@ -190,9 +209,25 @@ async def crawl_mevzuat_gov(
                         local_path=str(dest),
                         sha256=digest,
                         size_bytes=len(data),
+                        etag=r.headers.get("etag", ""),
+                        last_modified=r.headers.get("last-modified", ""),
                     )
                 except Exception as exc:
                     print(f"[crawler] WARN download failed {doc_url}: {exc}")
+                    if cached is not None:
+                        stats["kept_after_error"] += 1
+                        # Keep serving the last good copy rather than dropping the law
+                        lp = Path(cached["local_path"])
+                        return CrawledDocRecord(
+                            source_url=doc_url,
+                            category=cat.value,
+                            link_title=title or cached.get("link_title", ""),
+                            local_path=str(lp),
+                            sha256=cached["sha256"],
+                            size_bytes=lp.stat().st_size,
+                            etag=cached.get("etag", ""),
+                            last_modified=cached.get("last_modified", ""),
+                        )
                     return None
 
         tasks = [fetch_one(u, t, c) for u, t, c in discovered]
@@ -205,4 +240,8 @@ async def crawl_mevzuat_gov(
         encoding="utf-8",
     )
     print(f"[crawler] Downloaded/verified {len(records)} files -> {manifest_path}")
+    print(
+        f"[crawler] reused {stats['reused_304']} (304), downloaded {stats['downloaded']}, "
+        f"kept cached after error {stats['kept_after_error']}"
+    )
     return records

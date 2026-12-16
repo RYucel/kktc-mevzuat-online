@@ -3,12 +3,18 @@ name: Sync KKTC Mevzuat & Deploy (GitHub Pages + Cloudflare)
 on:
   push:
     branches: ["main"]
-  schedule:
-    # Her gün 06:00 UTC (KKTC 09:00) mevzuat.gov.ct.tr kontrol edilir
-    - cron: "0 6 * * *"
+  # Primary trigger: scripts/google-apps-script-trigger.gs watches
+  # mevzuat.gov.ct.tr every few hours and calls workflow_dispatch only when a
+  # document is new or changed (ETag / Last-Modified).
   workflow_dispatch:
-  repository_dispatch:
-    types: [mevzuat-updated]
+    inputs:
+      reason:
+        description: "Tetikleme nedeni (Apps Script değişiklik özeti)"
+        required: false
+        default: "manual"
+  schedule:
+    # Weekly safety net in case the Apps Script watcher stops (Sun 03:00 UTC)
+    - cron: "0 3 * * 0"
 
 permissions:
   contents: read
@@ -41,26 +47,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install pydantic pymupdf python-docx httpx beautifulsoup4 lxml pytest
 
-      # Consolidated PDFs are often replaced in place at the same URL, and the
-      # crawler reuses files it already has. Scope the cache to the ISO week so
-      # every document is re-downloaded at least once a week (new documents are
-      # picked up on every run).
-      - name: Compute weekly cache scope
-        id: week
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-
+      # The crawler revalidates cached files with conditional GET (ETag /
+      # Last-Modified), so the cache can persist across runs safely.
       - name: Restore cached raw mevzuat.gov.ct.tr downloads
         uses: actions/cache@v4
         with:
           path: data/raw/mevzuat_gov_ct_tr
-          key: mevzuat-raw-${{ steps.week.outputs.week }}-${{ github.run_id }}
+          key: mevzuat-raw-${{ github.run_id }}
           restore-keys: |
-            mevzuat-raw-${{ steps.week.outputs.week }}-
+            mevzuat-raw-
 
       - name: Crawl mevzuat.gov.ct.tr, parse PDF/Word AST, and sync SQLite DB
         env:
+          TRIGGER_REASON: ${{ inputs.reason || github.event_name }}
           PYTHONPATH: ${{ github.workspace }}/pipeline
         run: |
+          echo "Trigger: $TRIGGER_REASON"
           python -m mevzuat_pipeline.cli ingest-gov --concurrency 8
           python -m mevzuat_pipeline.cli export-static
 
