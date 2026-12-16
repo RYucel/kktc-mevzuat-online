@@ -724,3 +724,47 @@ export function getCitationGraphOverview() {
 
   return { edges, mostCited };
 }
+
+// ---------------------------------------------------------------------------
+// Superseded consolidated texts ("eski sürümler"), published by the pipeline's
+// version archive to public/data/versions-archive.json + public/arsiv/<file>.
+// ---------------------------------------------------------------------------
+
+export interface ArchivedVersion {
+  instrument_key: string;
+  slug: string;
+  sha256: string;
+  date: string | null;
+  label: string | null;
+  source_url: string | null;
+  source_format: string | null;
+  file: string;
+  first_seen: string | null;
+  last_seen: string | null;
+}
+
+let versionArchiveCache: Map<string, ArchivedVersion[]> | null = null;
+
+export function getArchivedVersions(slug: string): ArchivedVersion[] {
+  if (!versionArchiveCache) {
+    versionArchiveCache = new Map();
+    try {
+      const p = path.join(process.cwd(), "public", "data", "versions-archive.json");
+      if (fs.existsSync(p)) {
+        const parsed = JSON.parse(fs.readFileSync(p, "utf-8")) as { entries?: ArchivedVersion[] };
+        for (const e of parsed.entries ?? []) {
+          if (!e.file || !e.slug) continue;
+          const list = versionArchiveCache.get(e.slug) ?? [];
+          list.push(e);
+          versionArchiveCache.set(e.slug, list);
+        }
+        for (const list of versionArchiveCache.values()) {
+          list.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+        }
+      }
+    } catch {
+      // A missing or malformed archive only hides the version panel.
+    }
+  }
+  return versionArchiveCache.get(slug) ?? [];
+}

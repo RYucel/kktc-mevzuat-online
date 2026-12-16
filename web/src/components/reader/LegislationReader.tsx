@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import type {
+  ArchivedVersion,
   ArticleRow,
   CitationLinkRow,
   DefinedTermRow,
@@ -46,7 +47,14 @@ interface LegislationReaderProps {
   definedTerms: DefinedTermRow[];
   outgoingCitations: CitationLinkRow[];
   incomingCitations: CitationLinkRow[];
+  archivedVersions?: ArchivedVersion[];
 }
+
+// "2026-10-02" -> "02.10.2026"
+const trDate = (iso: string | null | undefined) => {
+  const m = iso ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null;
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : iso || "Tarihsiz";
+};
 
 interface PreviewPopupState {
   title: string;
@@ -65,6 +73,7 @@ export function LegislationReader({
   definedTerms,
   outgoingCitations,
   incomingCitations,
+  archivedVersions = [],
 }: LegislationReaderProps) {
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "sepia" | "dark">("light");
@@ -788,6 +797,77 @@ export function LegislationReader({
                   </Link>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Version history: superseded consolidated texts kept in the site archive */}
+          {archivedVersions.length > 0 && (
+            <div
+              data-testid="version-history"
+              className="rounded-2xl border p-4 space-y-3"
+              style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+            >
+              <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: "var(--accent-navy)" }}>
+                <History className="w-4 h-4" />
+                Sürüm Geçmişi ({archivedVersions.length + 1})
+              </h3>
+              <ol className="space-y-2 text-xs">
+                <li
+                  className="p-2.5 rounded-lg border flex items-center justify-between gap-2"
+                  style={{ borderColor: "var(--accent-navy)", backgroundColor: "var(--accent-navy-soft)" }}
+                >
+                  <span className="font-legal-mono font-semibold" style={{ color: "var(--accent-navy)" }}>
+                    {trDate(instrument.last_amended_date)}
+                  </span>
+                  <span className="text-[11px] font-semibold" style={{ color: "var(--accent-navy)" }}>
+                    Güncel metin (bu sayfa)
+                  </span>
+                </li>
+                {archivedVersions.map((v) => (
+                  <li
+                    key={v.sha256}
+                    className="p-2.5 rounded-lg border space-y-1.5"
+                    style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-canvas)" }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-legal-mono font-semibold" style={{ color: "var(--ink-primary)" }}>
+                        {trDate(v.date)}
+                      </span>
+                      <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                        Önceki birleştirilmiş metin
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <a
+                        href={`${BASE_PATH}/arsiv/${v.file}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold inline-flex items-center gap-1 hover:underline"
+                        style={{ color: "var(--accent-crimson)" }}
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        Arşiv {(v.source_format || "PDF").toUpperCase()}
+                      </a>
+                      {v.source_url && (
+                        <a
+                          href={v.source_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Resmî sitedeki bağlantı kaldırılmış ya da güncellenmiş olabilir"
+                          className="inline-flex items-center gap-1 hover:underline"
+                          style={{ color: "var(--ink-muted)" }}
+                        >
+                          Kaynak <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <p className="text-[11px] leading-relaxed" style={{ color: "var(--ink-muted)" }}>
+                Önceki metinler, mevzuat.gov.ct.tr&apos;de yayımlandıkları haliyle arşivlenmiştir. Yürürlükteki metin
+                için bu sayfadaki güncel metni esas alın.
+              </p>
             </div>
           )}
 

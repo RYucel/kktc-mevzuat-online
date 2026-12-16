@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getInstrumentDetail, listInstruments } from "@/lib/db";
+import { getArchivedVersions, getInstrumentDetail, listInstruments } from "@/lib/db";
 import { LegislationReader } from "@/components/reader/LegislationReader";
 
 export const dynamic = "force-static";
@@ -34,6 +34,7 @@ export default async function InstrumentPage(context: { params: Promise<{ slug: 
       definedTerms={data.definedTerms}
       outgoingCitations={data.outgoingCitations}
       incomingCitations={data.incomingCitations}
+      archivedVersions={getArchivedVersions(data.instrument.slug)}
     />
   );
 }

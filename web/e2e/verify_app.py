@@ -108,6 +108,12 @@ def run_e2e():
         after_count = page.locator("article[id]").count()
         assert after_count < before_count, f"Expected repealed toggle to hide articles ({before_count} -> {after_count})"
         print(f"  -> Repealed toggle OK ({before_count} -> {after_count} visible articles)")
+        history = page.locator('[data-testid="version-history"]')
+        assert history.is_visible(), "Expected Sürüm Geçmişi panel on Cezaevi Tüzüğü"
+        arsiv_href = history.locator('a[href*="/arsiv/"]').first.get_attribute("href")
+        arsiv_resp = page.request.get(f"http://127.0.0.1:3000{arsiv_href}")
+        assert arsiv_resp.status == 200 and arsiv_resp.body()[:4] == b"%PDF", f"Archive link broken: {arsiv_href}"
+        print(f"  -> Version history OK ({arsiv_href})")
 
         # 6. Directory, Citation Graph & Admin Upload pages
         print("[E2E 6] Checking /kategoriler/FASIL, /atif-agi, /yonetim...")

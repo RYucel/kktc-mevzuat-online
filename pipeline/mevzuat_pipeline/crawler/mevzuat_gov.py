@@ -63,6 +63,8 @@ class CrawledDocRecord:
     size_bytes: int
     etag: str = ""
     last_modified: str = ""
+    # Homepage link had no usable text; link_title was derived from the file name
+    title_from_filename: bool = False
 
 
 def _safe_url(url: str) -> str:
@@ -121,6 +123,7 @@ async def crawl_mevzuat_gov(
     }
     discovered: list[tuple[str, str, InstrumentCategory]] = []
     seen_urls: set[str] = set()
+    filename_titled: set[str] = set()
 
     ssl_ctx = build_ssl_context()
     async with httpx.AsyncClient(headers=headers, timeout=30.0, follow_redirects=True, verify=ssl_ctx) as client:
@@ -142,8 +145,17 @@ async def crawl_mevzuat_gov(
             resp = await client.get(BASE_URL + "/")
             resp.raise_for_status()
             for doc_url, title, _ in _extract_links_from_html(resp.text, InstrumentCategory.YASA):
-                if doc_url not in seen_urls and len(title) >= 5:
-                    cat = InstrumentCategory.TUZUK if re.search(r"TÜZÜ[ĞG]|TUZUK", title, re.I) else InstrumentCategory.YASA
+                if doc_url in seen_urls:
+                    continue
+                # Homepage links are sometimes icons/emoji with no text; fall back to
+                # the file name so older consolidations listed only here are kept.
+                if len(title) < 5:
+                    title = clean_whitespace(
+                        re.sub(r"[_\d]+$", "", Path(urllib.parse.unquote(urllib.parse.urlsplit(doc_url).path)).stem)
+                    )
+                    filename_titled.add(doc_url)
+                if len(title) >= 5:
+                    cat = InstrumentCategory.TUZUK if re.search(r"T[ÜU]Z[ÜU](?:[ĞG]|K)", title, re.I) else InstrumentCategory.YASA
                     if "ANAYASA" in title.upper():
                         cat = InstrumentCategory.ANAYASA
                     seen_urls.add(doc_url)
@@ -233,6 +245,7 @@ async def crawl_mevzuat_gov(
         tasks = [fetch_one(u, t, c) for u, t, c in discovered]
         for res in await asyncio.gather(*tasks):
             if res is not None:
+                res.title_from_filename = res.source_url in filename_titled
                 records.append(res)
 
     manifest_path.write_text(

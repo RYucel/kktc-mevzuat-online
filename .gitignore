@@ -1,6 +1,7 @@
 # Data artifacts (regenerated automatically by GitHub Actions crawler/parser)
 data/
 web/public/data/
+web/public/arsiv/
 
 # Node / Next.js
 web/node_modules/

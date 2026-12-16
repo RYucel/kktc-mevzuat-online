@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
 from mevzuat_pipeline.crawler.mevzuat_gov import crawl_mevzuat_gov
 from mevzuat_pipeline.db.export_static import export_static_bundles
+from mevzuat_pipeline.db.version_archive import update_version_archive
 from mevzuat_pipeline.db.sync_db import init_db, resolve_citation_graph, upsert_document
 from mevzuat_pipeline.models.ast_schema import InstrumentCategory
 from mevzuat_pipeline.parsers.docx_parser import parse_word_document
@@ -59,11 +61,25 @@ def cmd_ingest_gov(args):
                 category=cat,
                 source_url=rec.source_url,
             )
+            if rec.title_from_filename and not conn.execute(
+                "SELECT 1 FROM instruments WHERE instrument_key = ?", (ast.instrument_key,)
+            ).fetchone():
+                # A file-name title (ASCII-folded, often misspelled) only identifies an
+                # extra version of a law we already have; never create a page from it.
+                print(f"[ingest] SKIP {rec.source_url}: file-name title matched no instrument ({ast.instrument_key})")
+                continue
             upsert_document(conn, ast)
-            # Save lightweight AST JSON copy for inspection/backup
-            (ast_dir / f"{ast.slug}.json").write_text(
-                ast.model_dump_json(indent=2), encoding="utf-8"
-            )
+            # Save lightweight AST JSON copy for inspection/backup (current text only;
+            # an older snapshot of the same instrument must not overwrite it)
+            is_current = conn.execute(
+                "SELECT 1 FROM instrument_versions v JOIN instruments i ON i.id = v.instrument_id "
+                "WHERE i.instrument_key = ? AND v.sha256 = ? AND v.is_current = 1",
+                (ast.instrument_key, ast.sha256),
+            ).fetchone()
+            if is_current:
+                (ast_dir / f"{ast.slug}.json").write_text(
+                    ast.model_dump_json(indent=2), encoding="utf-8"
+                )
             ok_cnt += 1
             if ast.quality.confidence_score < 0.7:
                 low_conf.append((ast.instrument_key, ast.quality.confidence_score, ast.quality.warnings[:1]))
@@ -108,6 +124,14 @@ def cmd_parse_file(args):
 
 def cmd_export_static(args):
     stats = export_static_bundles(Path(args.db), Path(args.out))
+    stats.update(
+        update_version_archive(
+            Path(args.db),
+            Path(args.archive_dir),
+            Path(args.out).parent,
+            site_url=args.site_url or None,
+        )
+    )
     print(json.dumps({"status": "ok", **stats}, ensure_ascii=False))
 
 
@@ -134,6 +158,12 @@ def main():
     p_exp = sub.add_parser("export-static", help="Export compact static JSON search/preview bundles for static hosting")
     p_exp.add_argument("--db", default=str(Path(__file__).resolve().parents[2] / "data" / "mevzuat.db"))
     p_exp.add_argument("--out", default=str(Path(__file__).resolve().parents[2] / "web" / "public" / "data"))
+    p_exp.add_argument("--archive-dir", default=str(Path(__file__).resolve().parents[2] / "data" / "archive"))
+    p_exp.add_argument(
+        "--site-url",
+        default=os.environ.get("MEVZUAT_SITE_URL", ""),
+        help="Published site URL; used to restore the version archive if the local copy is missing",
+    )
     p_exp.set_defaults(func=cmd_export_static)
 
     args = parser.parse_args()

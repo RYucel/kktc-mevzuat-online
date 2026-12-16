@@ -49,10 +49,14 @@ jobs:
 
       # The crawler revalidates cached files with conditional GET (ETag /
       # Last-Modified), so the cache can persist across runs safely.
-      - name: Restore cached raw mevzuat.gov.ct.tr downloads
+      # data/archive holds the version history (superseded texts). If this cache
+      # is ever evicted, export-static restores it from the live site.
+      - name: Restore cached raw downloads and version archive
         uses: actions/cache@v4
         with:
-          path: data/raw/mevzuat_gov_ct_tr
+          path: |
+            data/raw/mevzuat_gov_ct_tr
+            data/archive
           key: mevzuat-raw-${{ github.run_id }}
           restore-keys: |
             mevzuat-raw-
@@ -63,6 +67,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/pipeline
         run: |
           echo "Trigger: $TRIGGER_REASON"
+          export MEVZUAT_SITE_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           python -m mevzuat_pipeline.cli ingest-gov --concurrency 8
           python -m mevzuat_pipeline.cli export-static
 
